@@ -1,0 +1,34 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: zonesense
+      POSTGRES_PASSWORD: zonesense_dev_password
+      POSTGRES_DB: zonesense
+    ports:
+      - "5432:5432"
+    volumes:
+      - zonesense_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zonesense -d zonesense"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ZONESENSE_SECRET_KEY: zonesense-docker-secret-change-in-production
+      DATABASE_URL: postgresql+psycopg2://zonesense:zonesense_dev_password@db:5432/zonesense
+      SENSOR_GATEWAY_KEY: zonesense-gateway-dev-key
+      HVAC_ADAPTER_MODE: simulated
+      ENABLE_SIMULATOR: "1"
+      SIMULATOR_INTERVAL_SECONDS: "15"
+    ports:
+      - "5000:5000"
+
+volumes:
+  zonesense_pgdata:

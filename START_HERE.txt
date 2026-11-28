@@ -1,0 +1,13 @@
+ZoneSense - Windows quick start
+
+1. Double-click Start-ZoneSense.cmd.
+2. Open the local address printed in the terminal (normally http://127.0.0.1:5000/).
+3. Click Dashboard and select a demo account.
+
+Building resident: resident / resident123
+HVAC technician: technician / tech123
+
+The launcher reuses the existing dependencies if they work, or installs them
+into .venv-win on the first run. It never deletes the existing database or venv.
+
+Keep the terminal open while using the application. Press Ctrl+C to stop it.
