@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import mimetypes
 import os
+import tempfile
 from datetime import timedelta
+from pathlib import Path
 
 from dotenv import load_dotenv
 from flask import Flask
@@ -75,15 +77,22 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         static_folder="presentation/static",
     )
 
+    is_vercel = os.getenv("VERCEL") == "1"
+    vercel_db_path = (Path(tempfile.gettempdir()) / "zonesense.db").as_posix()
+    default_db_url = (
+        f"sqlite:///{vercel_db_path}" if is_vercel else "sqlite:///zonesense.db"
+    )
+    default_sim = "0" if is_vercel else "1"
+
     app.config["SECRET_KEY"] = os.getenv(
         "ZONESENSE_SECRET_KEY", "zonesense-dev-secret-key-change-in-prod"
     )
-    app.config["DATABASE_URL"] = os.getenv("DATABASE_URL", "sqlite:///zonesense.db")
+    app.config["DATABASE_URL"] = os.getenv("DATABASE_URL") or default_db_url
     app.config["SENSOR_GATEWAY_KEY"] = os.getenv(
         "SENSOR_GATEWAY_KEY", "zonesense-gateway-dev-key"
     )
     app.config["HVAC_ADAPTER_MODE"] = os.getenv("HVAC_ADAPTER_MODE", "simulated")
-    app.config["ENABLE_SIMULATOR"] = os.getenv("ENABLE_SIMULATOR", "1") == "1"
+    app.config["ENABLE_SIMULATOR"] = os.getenv("ENABLE_SIMULATOR", default_sim) == "1"
     app.config["SIMULATOR_INTERVAL_SECONDS"] = int(
         os.getenv("SIMULATOR_INTERVAL_SECONDS", "15")
     )

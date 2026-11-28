@@ -14,3 +14,4 @@ certs/*.crt
 dist/
 build/
 *.egg-info/
+.vercel/
