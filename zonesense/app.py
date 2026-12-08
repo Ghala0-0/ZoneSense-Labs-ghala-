@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import mimetypes
 import os
 import secrets
@@ -150,7 +151,23 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     )
     default_sim = "0" if is_vercel else "1"
 
-    app.config["SECRET_KEY"] = os.getenv("ZONESENSE_SECRET_KEY") or secrets.token_hex(32)
+    secret_key = os.getenv("ZONESENSE_SECRET_KEY")
+    if not secret_key:
+        if is_vercel:
+            # Serverless instances must share a signing key across cold starts when
+            # ZONESENSE_SECRET_KEY is not configured in Vercel environment variables.
+            seed = "|".join(
+                [
+                    os.getenv("VERCEL_PROJECT_ID", "zonesense"),
+                    os.getenv("VERCEL_GIT_COMMIT_SHA", ""),
+                    os.getenv("VERCEL_ENV", "production"),
+                ]
+            )
+            secret_key = hashlib.sha256(seed.encode("utf-8")).hexdigest()
+        else:
+            secret_key = secrets.token_hex(32)
+
+    app.config["SECRET_KEY"] = secret_key
     app.config["DATABASE_URL"] = os.getenv("DATABASE_URL") or default_db_url
     app.config["SENSOR_GATEWAY_KEY"] = os.getenv("SENSOR_GATEWAY_KEY", "")
     app.config["HVAC_ADAPTER_MODE"] = os.getenv("HVAC_ADAPTER_MODE", "simulated")
