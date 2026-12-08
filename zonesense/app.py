@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import mimetypes
 import os
+import secrets
 import tempfile
 from datetime import timedelta
 from pathlib import Path
@@ -41,17 +42,28 @@ DEFAULT_ZONES = [
     ("Z06", "Server & Control Room", "Basement", 4.8),
 ]
 
+TECHNICIAN_ZONES = [
+    ("E01", "Robotics & Mechatronics Bay", "Ground Floor", 6.2),
+    ("E02", "Cleanroom Instrumentation Lab", "Floor 2", 7.1),
+    ("E03", "Thermal Systems Workshop", "Basement", 5.8),
+    ("E04", "Mechanical Plant & Chiller Room", "Basement", 8.4),
+    ("E05", "Graduate Research Studio", "Floor 3", 3.6),
+    ("E06", "Fabrication & 3D Print Studio", "Floor 1", 4.9),
+]
+
 
 def _seed_defaults(repo: ZoneSenseRepository) -> None:
     repo.ensure_building("BLDG-01", "Effat Smart Academic Building")
+    repo.ensure_building("BLDG-02", "Effat Engineering & Research Annex")
 
     # Seed default users with salted PBKDF2-SHA256 hashes (0 plaintext passwords — NFR13)
     repo.create_user(
         user_id="USR-RES-01",
         username="resident",
-        full_name="Ghala Bin Salim (Building Resident)",
+        full_name="Building Resident",
         password_hash=hash_password("resident123"),
         role=UserRole.BUILDING_RESIDENT.value,
+        building_id="BLDG-01",
     )
     repo.create_user(
         user_id="USR-TECH-01",
@@ -59,15 +71,69 @@ def _seed_defaults(repo: ZoneSenseRepository) -> None:
         full_name="HVAC Maintenance Technician",
         password_hash=hash_password("tech123"),
         role=UserRole.HVAC_TECHNICIAN.value,
+        building_id="BLDG-02",
     )
 
-    if repo.count_zones() == 0:
+    if repo.count_zones("BLDG-01") == 0:
         for zid, name, floor, rated_kw in DEFAULT_ZONES:
-            repo.create_zone(zone_id=zid, name=name, floor=floor, rated_power_kw=rated_kw)
+            repo.create_zone(
+                zone_id=zid,
+                name=name,
+                floor=floor,
+                building_id="BLDG-01",
+                rated_power_kw=rated_kw,
+            )
+
+    if repo.count_zones("BLDG-02") == 0:
+        for zid, name, floor, rated_kw in TECHNICIAN_ZONES:
+            repo.create_zone(
+                zone_id=zid,
+                name=name,
+                floor=floor,
+                building_id="BLDG-02",
+                rated_power_kw=rated_kw,
+            )
+
+
+def _seed_initial_maintenance(
+    repo: ZoneSenseRepository,
+    maintenance_service: MaintenanceHistoryService,
+) -> None:
+    """Seed distinct initial maintenance records for each building so Maintenance views are populated."""
+    if not repo.list_maintenance_records(building_id="BLDG-01"):
+        z04_alerts = repo.list_alerts(zone_id="Z04", limit=1)
+        if z04_alerts:
+            maintenance_service.record_maintenance(
+                alert_id=z04_alerts[0].alert_id,
+                technician_id="USR-TECH-01",
+                work_performed="Inspected Lecture Theater A chilled-water valve actuator and balanced supply diffuser.",
+                status="in_progress",
+                resolved=False,
+            )
+
+    if not repo.list_maintenance_records(building_id="BLDG-02"):
+        e01_alerts = repo.list_alerts(zone_id="E01", limit=1)
+        if e01_alerts:
+            maintenance_service.record_maintenance(
+                alert_id=e01_alerts[0].alert_id,
+                technician_id="USR-TECH-01",
+                work_performed="Diagnostic pressure test on Robotics Bay AHU-3 condenser coil; awaiting secondary damper part.",
+                status="in_progress",
+                resolved=False,
+            )
+        e03_alerts = repo.list_alerts(zone_id="E03", limit=1)
+        if e03_alerts:
+            maintenance_service.record_maintenance(
+                alert_id=e03_alerts[0].alert_id,
+                technician_id="USR-TECH-01",
+                work_performed="Replaced clogged MERV-13 intake pre-filter and recalibrated Thermal Workshop CO2 sensor.",
+                status="completed",
+                resolved=True,
+            )
 
 
 def create_app(test_config: dict[str, object] | None = None) -> Flask:
-    load_dotenv()
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     # Some Windows Python installations lack the WebP MIME mapping.
     mimetypes.add_type("image/webp", ".webp")
 
@@ -84,19 +150,15 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     )
     default_sim = "0" if is_vercel else "1"
 
-    app.config["SECRET_KEY"] = os.getenv(
-        "ZONESENSE_SECRET_KEY", "zonesense-dev-secret-key-change-in-prod"
-    )
+    app.config["SECRET_KEY"] = os.getenv("ZONESENSE_SECRET_KEY") or secrets.token_hex(32)
     app.config["DATABASE_URL"] = os.getenv("DATABASE_URL") or default_db_url
-    app.config["SENSOR_GATEWAY_KEY"] = os.getenv(
-        "SENSOR_GATEWAY_KEY", "zonesense-gateway-dev-key"
-    )
+    app.config["SENSOR_GATEWAY_KEY"] = os.getenv("SENSOR_GATEWAY_KEY", "")
     app.config["HVAC_ADAPTER_MODE"] = os.getenv("HVAC_ADAPTER_MODE", "simulated")
     app.config["ENABLE_SIMULATOR"] = os.getenv("ENABLE_SIMULATOR", default_sim) == "1"
     app.config["SIMULATOR_INTERVAL_SECONDS"] = int(
         os.getenv("SIMULATOR_INTERVAL_SECONDS", "15")
     )
-    app.config["SEED_INITIAL_DATA"] = True
+    app.config["SEED_INITIAL_DATA"] = os.getenv("SEED_INITIAL_DATA", "1") == "1"
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
@@ -154,6 +216,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         _seed_defaults(repo)
         digital_twin_service.seed_initial_energy_metrics()
         simulator.seed_initial_readings()
+        _seed_initial_maintenance(repo, maintenance_history_service)
 
     if app.config.get("ENABLE_SIMULATOR", False):
         simulator.start_background()

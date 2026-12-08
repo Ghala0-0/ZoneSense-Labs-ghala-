@@ -27,6 +27,7 @@ from zonesense.presentation.auth import (
 
 web_bp = Blueprint("web", __name__)
 api_bp = Blueprint("api", __name__, url_prefix="/api")
+DASHBOARD_VIEWS = {"monitoring", "twin", "alerts", "maintenance", "config", "audit"}
 
 
 def _services() -> dict[str, object]:
@@ -177,7 +178,7 @@ def login_page():
     user = resolve_authenticated_user()
     view = request.args.get("view", "monitoring")
     if user is not None:
-        if view not in {"monitoring", "twin", "alerts", "maintenance", "config", "audit"}:
+        if view not in DASHBOARD_VIEWS:
             view = "monitoring"
         if view == "config" and user.role != UserRole.BUILDING_RESIDENT.value:
             view = "monitoring"
@@ -188,8 +189,7 @@ def login_page():
 @web_bp.route("/dashboard", defaults={"view": "monitoring"})
 @web_bp.route("/dashboard/<view>")
 def dashboard(view):
-    views = {"monitoring", "twin", "alerts", "maintenance", "config", "audit"}
-    if view not in views:
+    if view not in DASHBOARD_VIEWS:
         abort(404)
     user = resolve_authenticated_user()
     if user is None:
@@ -250,6 +250,7 @@ def login():
         action_or_decision=f"Authenticated as {user.role}",
         result="granted",
     )
+    building = repo.get_building(user.building_id)
     return jsonify(
         {
             "token": token,
@@ -258,6 +259,8 @@ def login():
                 "username": user.username,
                 "full_name": user.full_name,
                 "role": user.role,
+                "building_id": user.building_id,
+                "building_name": building.name if building else "Effat Smart Academic Building",
             },
         }
     )
@@ -283,6 +286,8 @@ def me():
     user = resolve_authenticated_user()
     if user is None:
         return jsonify({"authenticated": False, "user": None}), 200
+    repo = _services()["repo"]
+    building = repo.get_building(user.building_id)
     return jsonify(
         {
             "authenticated": True,
@@ -291,6 +296,8 @@ def me():
                 "username": user.username,
                 "full_name": user.full_name,
                 "role": user.role,
+                "building_id": user.building_id,
+                "building_name": building.name if building else "Effat Smart Academic Building",
             },
         }
     )
@@ -307,7 +314,10 @@ def list_zones():
     twin_svc = _services()["digital_twin_service"]
     # Ensure any sensor that missed 3 intervals is reflected accurately (FR23)
     ingestion.check_sensor_availability()
-    zones = repo.list_zones()
+    bldg_id = getattr(g.current_user, "building_id", "BLDG-01") or "BLDG-01"
+    building = repo.get_building(bldg_id)
+    building_name = building.name if building else "Effat Smart Academic Building"
+    zones = repo.list_zones(building_id=bldg_id)
     summary = {"normal": 0, "warning": 0, "critical": 0, "unavailable": 0}
     total_kwh = 0.0
     total_runtime = 0.0
@@ -333,7 +343,7 @@ def list_zones():
         pscore = twin_svc.compute_zone_priority(z, waste_flag=bool(energy_dict["waste_flag"]))
         enriched.append((z, energy_dict, pscore))
 
-    # Rank abnormal zones by priority score descending (FR25)
+    # Rank abnormal zones by priority score descending (FR26)
     abnormal_ranked = sorted(
         [(z.zone_id, pscore) for z, _, pscore in enriched if pscore > 0],
         key=lambda x: (-x[1], x[0]),
@@ -346,8 +356,8 @@ def list_zones():
     ]
     return jsonify(
         {
-            "building_id": "BLDG-01",
-            "building_name": "Effat Smart Academic Building",
+            "building_id": bldg_id,
+            "building_name": building_name,
             "max_zones": MAX_ZONES_PER_BUILDING,
             "count": len(zones),
             "status_summary": summary,
@@ -373,11 +383,13 @@ def create_zone():
 
     repo = _services()["repo"]
     audit = _services()["audit_logger"]
+    bldg_id = getattr(g.current_user, "building_id", "BLDG-01") or "BLDG-01"
     try:
         zone = repo.create_zone(
             zone_id=zone_id,
             name=name,
             floor=floor,
+            building_id=bldg_id,
             rated_power_kw=float(rated_power_kw),
         )
     except (ValueError, TypeError) as exc:
@@ -594,7 +606,12 @@ def list_alerts():
     repo = _services()["repo"]
     zone_id = request.args.get("zone_id")
     limit = min(200, max(1, int(request.args.get("limit", 100))))
-    alerts = repo.list_alerts(zone_id=zone_id.upper() if zone_id else None, limit=limit)
+    bldg_id = getattr(g.current_user, "building_id", "BLDG-01") or "BLDG-01"
+    alerts = repo.list_alerts(
+        zone_id=zone_id.upper() if zone_id else None,
+        building_id=None if zone_id else bldg_id,
+        limit=limit,
+    )
     return jsonify({"count": len(alerts), "alerts": [_serialize_alert(a) for a in alerts]})
 
 
@@ -604,9 +621,11 @@ def list_proposals():
     repo = _services()["repo"]
     zone_id = request.args.get("zone_id")
     status = request.args.get("status")
+    bldg_id = getattr(g.current_user, "building_id", "BLDG-01") or "BLDG-01"
     proposals = repo.list_proposals(
         zone_id=zone_id.upper() if zone_id else None,
         status=status,
+        building_id=None if zone_id else bldg_id,
     )
     return jsonify(
         {
@@ -727,7 +746,11 @@ def record_maintenance(alert_id: str):
 def list_maintenance():
     repo = _services()["repo"]
     zone_id = request.args.get("zone_id")
-    records = repo.list_maintenance_records(zone_id=zone_id.upper() if zone_id else None)
+    bldg_id = getattr(g.current_user, "building_id", "BLDG-01") or "BLDG-01"
+    records = repo.list_maintenance_records(
+        zone_id=zone_id.upper() if zone_id else None,
+        building_id=None if zone_id else bldg_id,
+    )
     return jsonify(
         {
             "count": len(records),
@@ -756,7 +779,13 @@ def list_maintenance():
 def list_audit():
     repo = _services()["repo"]
     zone_id = request.args.get("zone_id")
-    events = repo.list_audit_events(zone_id=zone_id.upper() if zone_id else None, limit=150)
+    bldg_id = getattr(g.current_user, "building_id", "BLDG-01") or "BLDG-01"
+    events = repo.list_audit_events(
+        zone_id=zone_id.upper() if zone_id else None,
+        building_id=None if zone_id else bldg_id,
+        user_id=g.current_user.user_id,
+        limit=150,
+    )
     return jsonify(
         {
             "count": len(events),
@@ -888,29 +917,32 @@ def switch_hvac_adapter():
 
 # ----------------------------------------------------------------------
 # UC-7: 2D Building Digital Twin, Energy Efficiency & What-If Simulation
-# (FR24, FR25, FR26, NFR14)
+# (FR24–FR29, NFR14)
 # ----------------------------------------------------------------------
 @api_bp.route("/twin", methods=["GET"])
 @require_auth(UserRole.BUILDING_RESIDENT, UserRole.HVAC_TECHNICIAN)
 def get_digital_twin():
-    """FR26 & NFR14: Synchronized 2D building digital twin (read-only for Technicians)."""
+    """FR28 & NFR14: Synchronized 2D building digital twin (read-only for Technicians)."""
     ingestion = _services()["ingestion_service"]
     twin_svc = _services()["digital_twin_service"]
     ingestion.check_sensor_availability()
     can_simulate = g.current_user.role == UserRole.BUILDING_RESIDENT.value
-    snapshot = twin_svc.get_digital_twin_snapshot(can_simulate=can_simulate)
+    bldg_id = getattr(g.current_user, "building_id", "BLDG-01") or "BLDG-01"
+    snapshot = twin_svc.get_digital_twin_snapshot(can_simulate=can_simulate, building_id=bldg_id)
     return jsonify(snapshot)
 
 
 @api_bp.route("/energy", methods=["GET"])
 @require_auth(UserRole.BUILDING_RESIDENT, UserRole.HVAC_TECHNICIAN)
 def list_energy_metrics():
-    """FR24: Per-zone HVAC energy summaries (kWh, runtime, waste flags) labeled as estimates."""
+    """FR24, FR25: Per-zone HVAC energy summaries (kWh, runtime, waste flags) labeled as estimates."""
     repo = _services()["repo"]
     zone_id = request.args.get("zone_id")
     limit = min(200, max(1, int(request.args.get("limit", 100))))
+    bldg_id = getattr(g.current_user, "building_id", "BLDG-01") or "BLDG-01"
     metrics = repo.list_energy_metrics(
         zone_id=zone_id.upper() if zone_id else None,
+        building_id=None if zone_id else bldg_id,
         limit=limit,
         since_months=12,
     )
@@ -940,7 +972,7 @@ def list_energy_metrics():
 @require_auth(UserRole.BUILDING_RESIDENT)
 def run_twin_simulation():
     """
-    FR26 & NFR14: Isolated 'what-if' simulation strictly for authorized Building Residents.
+    FR29 & NFR14: Isolated 'what-if' simulation strictly for authorized Building Residents.
     HVAC Maintenance Technicians receive HTTP 403 (UC-7 Extension 4a, FR21).
     Sends 0 commands to live HVAC interfaces and inserts 0 rows into sensor_readings.
     """

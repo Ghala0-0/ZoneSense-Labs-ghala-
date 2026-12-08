@@ -66,6 +66,10 @@ class ZoneSenseRepository:
                 session.refresh(building)
             return building
 
+    def get_building(self, building_id: str) -> BuildingORM | None:
+        with self.db.session() as session:
+            return session.get(BuildingORM, building_id)
+
     def get_user_by_username(self, username: str) -> UserORM | None:
         with self.db.session() as session:
             return session.scalar(select(UserORM).where(UserORM.username == username))
@@ -81,10 +85,15 @@ class ZoneSenseRepository:
         full_name: str,
         password_hash: str,
         role: str,
+        building_id: str = "BLDG-01",
     ) -> UserORM:
         with self.db.session() as session:
             existing = session.scalar(select(UserORM).where(UserORM.username == username))
             if existing is not None:
+                if existing.building_id != building_id:
+                    existing.building_id = building_id
+                    session.commit()
+                    session.refresh(existing)
                 return existing
             user = UserORM(
                 user_id=user_id,
@@ -92,6 +101,7 @@ class ZoneSenseRepository:
                 full_name=full_name,
                 password_hash=password_hash,
                 role=role,
+                building_id=building_id,
             )
             session.add(user)
             session.commit()
@@ -229,7 +239,7 @@ class ZoneSenseRepository:
             session.commit()
             return True
 
-    def list_zones(self) -> list[MonitoringZoneORM]:
+    def list_zones(self, building_id: str | None = None) -> list[MonitoringZoneORM]:
         with self.db.session() as session:
             stmt = (
                 select(MonitoringZoneORM)
@@ -237,8 +247,10 @@ class ZoneSenseRepository:
                     joinedload(MonitoringZoneORM.sensors),
                     joinedload(MonitoringZoneORM.thresholds),
                 )
-                .order_by(MonitoringZoneORM.zone_id)
             )
+            if building_id:
+                stmt = stmt.where(MonitoringZoneORM.building_id == building_id)
+            stmt = stmt.order_by(MonitoringZoneORM.zone_id)
             return list(session.scalars(stmt).unique())
 
     def get_zone(self, zone_id: str) -> MonitoringZoneORM | None:
@@ -478,6 +490,7 @@ class ZoneSenseRepository:
     def list_alerts(
         self,
         zone_id: str | None = None,
+        building_id: str | None = None,
         limit: int = 100,
         since_months: int = 12,
     ) -> list[EnvironmentalAlertORM]:
@@ -500,6 +513,10 @@ class ZoneSenseRepository:
             )
             if zone_id:
                 stmt = stmt.where(EnvironmentalAlertORM.zone_id == zone_id)
+            elif building_id:
+                stmt = stmt.join(
+                    MonitoringZoneORM, EnvironmentalAlertORM.zone_id == MonitoringZoneORM.zone_id
+                ).where(MonitoringZoneORM.building_id == building_id)
             stmt = stmt.order_by(desc(EnvironmentalAlertORM.timestamp)).limit(limit)
             return list(session.scalars(stmt).unique())
 
@@ -523,7 +540,7 @@ class ZoneSenseRepository:
             return session.scalars(stmt).unique().first()
 
     # ------------------------------------------------------------------
-    # Control Proposals, Decisions & Actions (FR9-FR14, FR18, FR25)
+    # Control Proposals, Decisions & Actions (FR9-FR14, FR18, FR27)
     # ------------------------------------------------------------------
     def create_proposal(
         self,
@@ -570,6 +587,7 @@ class ZoneSenseRepository:
         self,
         zone_id: str | None = None,
         status: str | None = None,
+        building_id: str | None = None,
         limit: int = 100,
     ) -> list[ControlProposalORM]:
         with self.db.session() as session:
@@ -580,6 +598,10 @@ class ZoneSenseRepository:
             )
             if zone_id:
                 stmt = stmt.where(ControlProposalORM.zone_id == zone_id)
+            elif building_id:
+                stmt = stmt.join(
+                    MonitoringZoneORM, ControlProposalORM.zone_id == MonitoringZoneORM.zone_id
+                ).where(MonitoringZoneORM.building_id == building_id)
             if status:
                 stmt = stmt.where(ControlProposalORM.status == status)
             stmt = stmt.order_by(desc(ControlProposalORM.created_at)).limit(limit)
@@ -683,12 +705,17 @@ class ZoneSenseRepository:
     def list_maintenance_records(
         self,
         zone_id: str | None = None,
+        building_id: str | None = None,
         limit: int = 100,
     ) -> list[MaintenanceRecordORM]:
         with self.db.session() as session:
             stmt = select(MaintenanceRecordORM)
             if zone_id:
                 stmt = stmt.where(MaintenanceRecordORM.zone_id == zone_id)
+            elif building_id:
+                stmt = stmt.join(
+                    MonitoringZoneORM, MaintenanceRecordORM.zone_id == MonitoringZoneORM.zone_id
+                ).where(MonitoringZoneORM.building_id == building_id)
             stmt = stmt.order_by(desc(MaintenanceRecordORM.timestamp)).limit(limit)
             return list(session.scalars(stmt))
 
@@ -721,17 +748,30 @@ class ZoneSenseRepository:
     def list_audit_events(
         self,
         zone_id: str | None = None,
+        building_id: str | None = None,
+        user_id: str | None = None,
         limit: int = 150,
     ) -> list[SystemEventLogORM]:
         with self.db.session() as session:
             stmt = select(SystemEventLogORM)
             if zone_id:
                 stmt = stmt.where(SystemEventLogORM.zone_id == zone_id)
+            elif building_id:
+                zone_ids_subq = select(MonitoringZoneORM.zone_id).where(
+                    MonitoringZoneORM.building_id == building_id
+                )
+                if user_id:
+                    stmt = stmt.where(
+                        (SystemEventLogORM.zone_id.in_(zone_ids_subq))
+                        | (SystemEventLogORM.user_id == user_id)
+                    )
+                else:
+                    stmt = stmt.where(SystemEventLogORM.zone_id.in_(zone_ids_subq))
             stmt = stmt.order_by(desc(SystemEventLogORM.timestamp)).limit(limit)
             return list(session.scalars(stmt))
 
     # ------------------------------------------------------------------
-    # Energy Efficiency Metrics (FR24) & Isolated Twin Simulations (FR26, NFR14)
+    # Energy Efficiency Metrics (FR24) & Isolated Twin Simulations (FR29, NFR14)
     # ------------------------------------------------------------------
     def count_sensor_readings(self) -> int:
         with self.db.session() as session:
@@ -767,6 +807,7 @@ class ZoneSenseRepository:
     def list_energy_metrics(
         self,
         zone_id: str | None = None,
+        building_id: str | None = None,
         limit: int = 100,
         since_months: int = 12,
     ) -> list[EnergyMetricORM]:
@@ -775,6 +816,10 @@ class ZoneSenseRepository:
             stmt = select(EnergyMetricORM).where(EnergyMetricORM.recorded_at >= cutoff)
             if zone_id:
                 stmt = stmt.where(EnergyMetricORM.zone_id == zone_id)
+            elif building_id:
+                stmt = stmt.join(
+                    MonitoringZoneORM, EnergyMetricORM.zone_id == MonitoringZoneORM.zone_id
+                ).where(MonitoringZoneORM.building_id == building_id)
             stmt = stmt.order_by(desc(EnergyMetricORM.recorded_at)).limit(limit)
             return list(session.scalars(stmt))
 

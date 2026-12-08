@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import os
+import socket
 import ssl
+
+from waitress import serve
 
 from zonesense.app import create_app
 
@@ -22,20 +25,24 @@ def _build_ssl_context() -> ssl.SSLContext | None:
 
 
 def _find_available_port(host: str, preferred_port: int) -> int:
-    import socket
-
-    for port in range(preferred_port, preferred_port + 20):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            if sock.connect_ex(("127.0.0.1", port)) != 0:
+    for port in range(preferred_port, min(preferred_port + 20, 65536)):
+        try:
+            with socket.create_server((host, port)):
                 return port
-    return preferred_port
+        except OSError:
+            continue
+    raise RuntimeError(f"No available port starting at {preferred_port} on {host}.")
 
 
 if __name__ == "__main__":
-    host = os.getenv("HOST", "0.0.0.0")
+    host = os.getenv("HOST", "127.0.0.1")
     preferred_port = int(os.getenv("PORT", "5000"))
     port = _find_available_port(host, preferred_port)
     ssl_ctx = _build_ssl_context()
     scheme = "https" if ssl_ctx else "http"
-    print(f"ZoneSense running at {scheme}://localhost:{port}", flush=True)
-    app.run(host=host, port=port, debug=False, ssl_context=ssl_ctx)
+    display_host = "127.0.0.1" if host == "0.0.0.0" else host
+    print(f"ZoneSense running at {scheme}://{display_host}:{port}", flush=True)
+    if ssl_ctx:
+        app.run(host=host, port=port, debug=False, ssl_context=ssl_ctx)
+    else:
+        serve(app, host=host, port=port, threads=8)

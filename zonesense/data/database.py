@@ -159,6 +159,7 @@ class UserORM(Base):
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
     role: Mapped[str] = mapped_column(String(32), nullable=False)
+    building_id: Mapped[str] = mapped_column(String(32), default="BLDG-01", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
@@ -210,7 +211,7 @@ class SuppressedRepeatORM(Base):
 
 
 class ControlProposalORM(Base):
-    """Proposed HVAC control action awaiting explicit Building Resident approval (FR9-FR13, FR25)."""
+    """Proposed HVAC control action awaiting explicit Building Resident approval (FR9-FR13, FR27)."""
 
     __tablename__ = "control_proposals"
 
@@ -331,7 +332,7 @@ class EnergyMetricORM(Base):
 
 
 class TwinSimulationORM(Base):
-    """Isolated sandbox table for 2D digital twin what-if simulations (FR26, NFR14)."""
+    """Isolated sandbox table for 2D digital twin what-if simulations (FR29, NFR14)."""
 
     __tablename__ = "twin_simulations"
     __table_args__ = (Index("ix_sim_zone_created", "zone_id", "created_at"),)
@@ -356,9 +357,13 @@ class Database:
     """Engine & session factory supporting PostgreSQL (with TLS) and SQLite."""
 
     def __init__(self, database_url: str) -> None:
+        from sqlalchemy import event
+
         connect_args: dict[str, object] = {}
-        if database_url.startswith("sqlite"):
+        is_sqlite = database_url.startswith("sqlite")
+        if is_sqlite:
             connect_args["check_same_thread"] = False
+            connect_args["timeout"] = 30
         self.engine = create_engine(
             database_url,
             echo=False,
@@ -366,6 +371,14 @@ class Database:
             connect_args=connect_args,
             pool_pre_ping=True,
         )
+        if is_sqlite and ":memory:" not in database_url:
+            @event.listens_for(self.engine, "connect")
+            def _set_sqlite_pragmas(dbapi_conn, _connection_record) -> None:
+                cursor = dbapi_conn.cursor()
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA busy_timeout=30000")
+                cursor.close()
+
         self.SessionLocal = sessionmaker(
             bind=self.engine,
             autoflush=False,
@@ -384,6 +397,7 @@ class Database:
 
         insp = inspect(self.engine)
         additions = [
+            ("users", "building_id", "VARCHAR(32) DEFAULT 'BLDG-01' NOT NULL"),
             ("monitoring_zones", "rated_power_kw", "FLOAT DEFAULT 3.5 NOT NULL"),
             ("monitoring_zones", "hvac_state", "VARCHAR(32) DEFAULT 'idle' NOT NULL"),
             ("environmental_alerts", "priority_score", "INTEGER DEFAULT 50 NOT NULL"),

@@ -107,7 +107,7 @@ class AlertManager:
                     suppressed_repeat_id=repeat.repeat_id,
                 )
 
-        # Compute operational priority score (FR25)
+        # Compute operational priority score (FR26)
         from zonesense.domain.models import SensorAvailability, ZoneStatus
         from zonesense.domain.rules import compute_priority_score
 

@@ -83,7 +83,7 @@ def compute_zone_status(
       3. unavailable if ANY configured sensor is unavailable
       4. normal      otherwise
 
-    Missing data NEVER hides a known critical or warning condition (FR6, NFR3, NFR9).
+    Missing data NEVER hides a known critical or warning condition (FR6, FR23, NFR9).
     """
     states = list(sensor_states)
     if not states:
@@ -165,7 +165,7 @@ DEFAULT_THRESHOLDS: dict[MeasurementType, dict[str, float | int | None]] = {
 
 class EnergyEstimator:
     """
-    Domain rule for zone-level HVAC energy efficiency estimation & waste flagging (FR24).
+    Domain rule for zone-level HVAC energy efficiency estimation & waste flagging (FR24, FR25).
     All values are clearly labeled as prototype estimates derived from rated_power_kw.
     """
 
@@ -206,7 +206,7 @@ class EnergyEstimator:
         current_temp: float | None = None,
         warning_low_temp: float = 20.0,
     ) -> tuple[bool, str]:
-        """Flag energy-inefficient operating conditions (FR24)."""
+        """Flag energy-inefficient operating conditions (FR25)."""
         if runtime_minutes >= cls.PROLONGED_HIGH_LOAD_MINUTES and hvac_state in (
             "cooling",
             "heating",
@@ -242,7 +242,7 @@ def compute_priority_score(
     waste_flag: bool = False,
 ) -> int:
     """
-    Compute a deterministic 0-100 operational priority score for abnormal zones/alerts (FR25).
+    Compute a deterministic 0-100 operational priority score for abnormal zones/alerts (FR26).
     Guarantees critical conditions always rank above warning conditions.
     """
     sev = severity.lower()

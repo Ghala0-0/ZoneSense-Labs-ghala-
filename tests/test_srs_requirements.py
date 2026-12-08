@@ -193,7 +193,7 @@ def test_uc3_uc4_approve_and_reject_control_proposals(client):
     assert rej_body["action_id"] is None
 
 
-def test_nfr3_three_missed_intervals_and_recovery(app):
+def test_fr23_three_missed_intervals_and_recovery(app):
     ingestion = app.extensions["zonesense"]["ingestion_service"]
     repo = app.extensions["zonesense"]["repo"]
 
@@ -291,7 +291,7 @@ def test_uc5_uc6_maintenance_and_zone_history_and_nfr11_threshold_config(client)
     assert len(hist_body["energy_metrics"]) >= 1
 
 
-def test_fr24_zone_energy_efficiency_and_waste_flags(client):
+def test_fr24_fr25_zone_energy_and_waste_flags(client):
     res_token = login_as(client, "resident", "resident123")
     res_headers = {"Authorization": f"Bearer {res_token}"}
 
@@ -319,7 +319,7 @@ def test_fr24_zone_energy_efficiency_and_waste_flags(client):
     assert all(m["waste_reason"] for m in waste_items)
 
 
-def test_fr25_explainable_decision_support_and_priority_ranking(client):
+def test_fr26_fr27_priority_ranking_and_decision_support(client):
     res_token = login_as(client, "resident", "resident123")
     res_headers = {"Authorization": f"Bearer {res_token}"}
 
@@ -328,11 +328,11 @@ def test_fr25_explainable_decision_support_and_priority_ranking(client):
     zones_by_id = {z["zone_id"]: z for z in zones_res["zones"]}
     assert zones_by_id["Z02"]["status"] == "critical"
     assert zones_by_id["Z04"]["status"] == "warning"
-    # Critical zone must strictly outrank warning zone (TC-2.3 / FR25)
+    # Critical zone must strictly outrank warning zone (TC-2.3 / FR26)
     assert zones_by_id["Z02"]["priority_score"] > zones_by_id["Z04"]["priority_score"]
     assert zones_by_id["Z02"]["priority_rank"] == 1
 
-    # 100% of proposed HVAC actions include rationale, expected_recovery, and est_kwh_impact (TC-3.1 / FR25)
+    # 100% of proposed HVAC actions include rationale, expected_recovery, and est_kwh_impact (TC-3.1 / FR27)
     proposals = client.get("/api/proposals", headers=res_headers).get_json()["proposals"]
     assert len(proposals) >= 2
     for p in proposals:
@@ -342,7 +342,7 @@ def test_fr25_explainable_decision_support_and_priority_ranking(client):
         assert p["est_kwh_impact"] != 0.0
 
 
-def test_fr26_nfr14_digital_twin_and_isolated_what_if_simulation(app, client):
+def test_fr28_fr29_nfr14_digital_twin_and_what_if(app, client):
     res_token = login_as(client, "resident", "resident123")
     res_headers = {"Authorization": f"Bearer {res_token}"}
     tech_token = login_as(client, "technician", "tech123")

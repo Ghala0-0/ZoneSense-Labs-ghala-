@@ -1,5 +1,7 @@
 .venv/
 .venv-win/
+.venv-local/
+.zonesense-verify/
 __pycache__/
 *.pyc
 *.pyo
@@ -15,3 +17,8 @@ dist/
 build/
 *.egg-info/
 .vercel/
+*.db-shm
+*.db-wal
+*.db.bak
+ZoneSense-Ready.zip
+output/

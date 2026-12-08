@@ -1,13 +1,16 @@
-ZoneSense - Windows quick start
+ZoneSense Windows quick start
 
-1. Double-click Start-ZoneSense.cmd.
-2. Open the local address printed in the terminal (normally http://127.0.0.1:5000/).
-3. Click Dashboard and select a demo account.
+1. Extract the entire ZIP. Install 64-bit Python 3.12 if needed.
+   Windows downloads: https://www.python.org/downloads/windows/
+2. Double-click START.bat in the extracted folder.
+3. Open the address printed in the terminal, usually http://127.0.0.1:5000/.
+4. Click Dashboard and select a demo account.
 
-Building resident: resident / resident123
-HVAC technician: technician / tech123
+Building Resident: resident / resident123
+HVAC Technician: technician / tech123
 
-The launcher reuses the existing dependencies if they work, or installs them
-into .venv-win on the first run. It never deletes the existing database or venv.
+ZoneSense creates its own database. The included dependency wheels support
+offline setup once 64-bit Python 3.12 is installed.
 
-Keep the terminal open while using the application. Press Ctrl+C to stop it.
+Keep the terminal open while using ZoneSense. Press Ctrl+C to stop it.
+See README.md for other setup options and a description of each feature.

@@ -17,7 +17,7 @@ class ControlProposalService(AlertObserver):
     """
     Determines and persists one proposed HVAC control action for abnormal
     temperature, CO2, or humidity conditions (FR9) with explainable
-    decision-support rationale, expected recovery, and estimated kWh impact (FR25).
+    decision-support rationale, expected recovery, and estimated kWh impact (FR27).
 
     Abnormal sound_level conditions NEVER generate an HVAC control proposal
     (Lab 1 & Lab 3: sound monitoring measures environmental noise for investigation only).

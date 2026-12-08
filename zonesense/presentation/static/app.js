@@ -526,6 +526,11 @@
       state.maintenance = maintRes.records || [];
       state.audit = auditRes.events || [];
 
+      const bldgEl = $("#building-name");
+      if (bldgEl && zonesRes.building_name) {
+        bldgEl.textContent = zonesRes.building_name;
+      }
+
       const pending = state.alerts.filter((a) => a.proposal && a.proposal.status === "Proposed");
       $("#nav-zones-count").textContent = String(state.zones.length || "");
       $("#nav-waste-count").textContent = String(state.energySummary.waste_zones_count || "");
@@ -625,7 +630,7 @@
         const sev=available ? sen.last_severity||"normal" : "unavailable";
         return `<div><div class="metric-chip-top">${esc(metricName(sen.sensor_type))}</div><div class="metric-chip-val sev-${esc(sev)}">${available&&sen.last_value!==null ? readingText(sen.last_value,sen.unit) : "Unavailable"}</div></div>`;
       }).join("");
-      return `<article class="zone-card" data-open-zone="${esc(z.zone_id)}" tabindex="0" role="button" aria-label="View ${esc(z.name)}"><div class="zone-card-head"><div><strong>${esc(z.name)}</strong><div class="muted" style="font-size:11px">${esc(z.zone_id)} · ${esc(z.floor)}</div></div>${badge(z.status)}</div><div class="zone-metrics">${readings}</div><div class="zone-energy-footer"><span>${esc(formatAction(z.hvac_state||"idle"))}</span><strong>${Number(energy.estimated_kwh||0).toFixed(2)} kWh</strong>${energy.waste_flag ? '<span class="pill-waste">Waste flagged</span>' : ''}</div></article>`;
+      return `<article class="zone-card st-${esc(z.status)}" data-open-zone="${esc(z.zone_id)}" tabindex="0" role="button" aria-label="View ${esc(z.name)}"><div class="zone-card-head"><div><strong>${esc(z.name)}</strong><div class="muted" style="font-size:11px">${esc(z.zone_id)} · ${esc(z.floor)}</div></div>${badge(z.status)}</div><div class="zone-metrics">${readings}</div><div class="zone-energy-footer"><span>${esc(formatAction(z.hvac_state||"idle"))}</span><strong>${Number(energy.estimated_kwh||0).toFixed(2)} kWh</strong>${energy.waste_flag ? '<span class="pill-waste">Waste flagged</span>' : ''}</div></article>`;
     }).join("") || '<div class="empty-state">No matching zones.</div>';
   }
 
@@ -966,7 +971,7 @@
     if((e.key==="Enter"||e.key===" ")&&e.target.matches('[role="button"][data-open-zone]')){e.preventDefault();openZoneDrawer(e.target.dataset.openZone);}
   });
 
-  // Digital Twin What-If Sandbox bindings (UC-7, FR26, NFR14)
+  // Digital Twin What-If Sandbox bindings (UC-7, FR29, NFR14)
   $("#toggle-sandbox-btn").addEventListener("click", () => {
     state.sandboxMode = !state.sandboxMode;
     if (!state.sandboxMode) {

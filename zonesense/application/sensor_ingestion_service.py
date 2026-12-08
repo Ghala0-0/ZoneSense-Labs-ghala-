@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from math import isfinite
 
 from zonesense.application.audit_logger import AuditLogger
 from zonesense.application.monitoring_service import MonitoringService
@@ -56,10 +57,10 @@ class SensorIngestionService:
         if raw_ts is None:
             raise ValueError("Missing required attribute 'timestamp' (NFR7).")
         if isinstance(raw_ts, datetime):
-            return raw_ts if raw_ts.tzinfo else raw_ts.replace(tzinfo=timezone.utc)
+            return raw_ts.astimezone(timezone.utc) if raw_ts.tzinfo else raw_ts.replace(tzinfo=timezone.utc)
         if isinstance(raw_ts, str) and raw_ts.strip():
             parsed = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
-            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
         raise ValueError("Invalid 'timestamp' format (NFR7).")
 
     def ingest_reading(
@@ -91,6 +92,8 @@ class SensorIngestionService:
             numeric_value = float(value)
         except (TypeError, ValueError) as exc:
             raise ValueError("Attribute 'value' must be numeric (NFR7).") from exc
+        if not isfinite(numeric_value):
+            raise ValueError("Attribute 'value' must be finite (NFR7).")
 
         try:
             measurement = MeasurementType(str(sensor_type).strip().lower())

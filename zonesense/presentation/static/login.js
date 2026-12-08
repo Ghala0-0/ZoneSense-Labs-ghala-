@@ -46,11 +46,7 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Sign-in failed.");
-      const allowed = ["twin", "alerts", "maintenance", "config", "audit"];
-      const destination = allowed.includes(view) && !(view === "config" && data.user?.role !== "building_resident")
-        ? "/dashboard/" + view
-        : "/dashboard";
-      location.assign(destination);
+      location.replace(view ? `/login?view=${encodeURIComponent(view)}` : "/login");
     } catch (err) {
       error.textContent = err.message;
       error.classList.remove("hidden");

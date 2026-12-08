@@ -1,4 +1,4 @@
-"""Digital Twin & Energy Efficiency Service (UC-7, FR24, FR25, FR26, NFR14).
+"""Digital Twin & Energy Efficiency Service (UC-7, UC-9, FR24–FR26, FR28, FR29, NFR14).
 
 Architectural Guarantee (C4 Level 3 & NFR14):
   This service reads live zone state from Repository/MonitoringService and runs
@@ -53,10 +53,10 @@ ACTION_TO_HVAC_STATE: dict[str, str] = {
 class DigitalTwinEnergyService:
     """
     Coordinates UC-7:
-      - Per-zone HVAC runtime, estimated kWh, and energy-waste flagging (FR24)
-      - Priority-ranked abnormal zones (FR25)
-      - Live 2D Building Digital Twin snapshot synchronized <= 8s (FR26, NFR14)
-      - Isolated "What-If" sandbox simulations with 0 live HVAC commands (FR26, NFR14)
+      - Per-zone HVAC runtime, estimated kWh, and energy-waste flagging (FR24, FR25)
+      - Priority-ranked abnormal zones (FR26)
+      - Live 2D Building Digital Twin snapshot synchronized <= 8s (FR28, NFR14)
+      - Isolated "What-If" sandbox simulations with 0 live HVAC commands (FR29, NFR14)
     """
 
     def __init__(
@@ -70,7 +70,7 @@ class DigitalTwinEnergyService:
         self._audit = audit_logger
 
     # ------------------------------------------------------------------
-    # FR24: Zone Energy Efficiency Tracking & Seeding
+    # FR24, FR25: Zone Energy Efficiency Tracking & Seeding
     # ------------------------------------------------------------------
     def record_zone_energy(
         self,
@@ -124,13 +124,20 @@ class DigitalTwinEnergyService:
     def seed_initial_energy_metrics(self) -> None:
         """Seed realistic baseline hourly energy summaries for default zones if none exist."""
         seed_profiles: dict[str, tuple[float, int, str]] = {
-            # zone_id -> (runtime_minutes, cycle_count, hvac_state)
+            # BLDG-01 (Building Resident — Effat Smart Academic Building)
             "Z01": (24.0, 2, "cooling"),
             "Z02": (52.0, 4, "ventilating"),  # Prolonged high-load -> waste_flag True
             "Z03": (18.0, 1, "idle"),
             "Z04": (48.0, 7, "cooling"),  # Prolonged cooling + excessive cycling -> waste_flag True
             "Z05": (22.0, 2, "idle"),
             "Z06": (36.0, 3, "cooling"),
+            # BLDG-02 (HVAC Technician — Effat Engineering & Research Annex)
+            "E01": (56.0, 6, "cooling"),  # Prolonged high-load + rapid cycling -> waste_flag True
+            "E02": (44.0, 3, "dehumidifying"),
+            "E03": (49.0, 8, "ventilating"),  # Excessive cycling -> waste_flag True
+            "E04": (38.0, 3, "cooling"),
+            "E05": (16.0, 1, "idle"),
+            "E06": (29.0, 2, "ventilating"),
         }
         for zone in self._repo.list_zones():
             if self._repo.get_latest_energy_metric(zone.zone_id) is not None:
@@ -145,7 +152,7 @@ class DigitalTwinEnergyService:
             )
 
     # ------------------------------------------------------------------
-    # FR25: Priority Scoring Helper for Live Zones
+    # FR26: Priority Scoring Helper for Live Zones
     # ------------------------------------------------------------------
     def compute_zone_priority(self, zone: MonitoringZoneORM, waste_flag: bool = False) -> int:
         if zone.status == ZoneStatus.NORMAL.value:
@@ -184,10 +191,15 @@ class DigitalTwinEnergyService:
         return best_score
 
     # ------------------------------------------------------------------
-    # FR26 & NFR14: Live 2D Building Digital Twin Snapshot
+    # FR28 & NFR14: Live 2D Building Digital Twin Snapshot
     # ------------------------------------------------------------------
-    def get_digital_twin_snapshot(self, can_simulate: bool = True) -> dict[str, Any]:
-        zones = self._repo.list_zones()
+    def get_digital_twin_snapshot(
+        self, can_simulate: bool = True, building_id: str | None = None
+    ) -> dict[str, Any]:
+        target_bldg_id = building_id or "BLDG-01"
+        building = self._repo.get_building(target_bldg_id)
+        building_name = building.name if building else "Effat Smart Academic Building"
+        zones = self._repo.list_zones(building_id=target_bldg_id)
         zone_items: list[dict[str, Any]] = []
         total_kwh = 0.0
         total_runtime = 0.0
@@ -241,7 +253,7 @@ class DigitalTwinEnergyService:
                 }
             )
 
-        # Rank abnormal zones by priority_score descending (FR25)
+        # Rank abnormal zones by priority_score descending (FR26)
         abnormal_sorted = sorted(
             [item for item in zone_items if item["priority_score"] > 0],
             key=lambda x: (-x["priority_score"], x["zone_id"]),
@@ -250,8 +262,8 @@ class DigitalTwinEnergyService:
             item["priority_rank"] = rank_idx
 
         return {
-            "building_id": "BLDG-01",
-            "building_name": "Effat Smart Academic Building",
+            "building_id": target_bldg_id,
+            "building_name": building_name,
             "synchronized_at": utc_now().isoformat(),
             "sync_target_seconds": 8,
             "simulation_isolated": True,
@@ -278,7 +290,7 @@ class DigitalTwinEnergyService:
         }
 
     # ------------------------------------------------------------------
-    # FR26 & NFR14: Isolated "What-If" Simulation (0 live HVAC commands)
+    # FR29 & NFR14: Isolated "What-If" Simulation (0 live HVAC commands)
     # ------------------------------------------------------------------
     def run_what_if_simulation(
         self,
@@ -290,7 +302,7 @@ class DigitalTwinEnergyService:
         persist_sandbox: bool = True,
     ) -> dict[str, Any]:
         """
-        Execute an isolated in-memory what-if simulation for a zone (FR26, NFR14).
+        Execute an isolated in-memory what-if simulation for a zone (FR29, NFR14).
         Strictly sends 0 commands to live HVAC interfaces and inserts 0 rows into sensor_readings.
         """
         zid = zone_id.strip().upper()

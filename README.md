@@ -4,7 +4,22 @@
 
 ZoneSense is a single-building environmental monitoring and human-supervised HVAC control platform built for **CS3151 Software Engineering** at Effat University. It tracks temperature, CO2, humidity, and sound levels across up to 20 zones, alerts staff when thresholds are violated, and ensures that no HVAC command is ever executed without explicit approval from an authorized Building Resident.
 
----
+## Quick Start
+
+1. On Windows, extract the entire release ZIP into a writable folder. For offline setup, use [64-bit Python 3.12](https://www.python.org/downloads/windows/). The release includes the matching dependency wheels. Other supported Python versions and platforms use PyPI for the initial install.
+2. Double-click `START.bat` and open the local address printed in the terminal, usually `http://127.0.0.1:5000/`. Press Ctrl+C in the terminal to stop the server.
+3. Select **Dashboard** and choose a demo role on the sign-in page.
+
+| Role | Username | Password |
+|---|---|---|
+| Building Resident | `resident` | `resident123` |
+| HVAC Technician | `technician` | `tech123` |
+
+On macOS or Linux, run `python3 start_zonesense.py` from the extracted folder with Python 3.11 or newer. The launcher creates a project-local virtual environment and installs the pinned runtime from `requirements.txt`.
+
+ZoneSense creates `zonesense.db` locally on first launch and populates it with demo accounts, six zones, and synthetic sensor readings. Subsequent runs use the same database. The demo uses SQLite and simulated hardware, and needs no external account, API key, or `.env` file. `.env.example` lists optional overrides. Timed sessions reset at server restart unless you set a persistent `ZONESENSE_SECRET_KEY`. The launcher serves the demo on localhost by default.
+
+For a quick installation check, run `START.bat --check` on Windows or `python3 start_zonesense.py --check` on macOS or Linux. The check exercises the demo login and dashboard using a temporary in-memory database.
 
 ## Key Features
 
@@ -111,32 +126,7 @@ ZoneSense is structured as a **4-layer modular monolith** with internal event-dr
 
 ---
 
-## Quick Start
-
-**Windows:** Double-click `Start-ZoneSense.cmd`. It selects a working Python environment or installs dependencies into `.venv-win` the first time. It does not delete existing data or environments.
-
-Alternatively, run the launcher directly:
-
-```powershell
-python start_zonesense.py
-```
-
-Use Python 3.11 or newer (3.12 recommended). For a manual setup on macOS or Linux, create a virtual environment, install `requirements.txt`, and run `python run.py`.
-
-The server automatically selects port `5000` (or the next free port if `5000` is busy) and prints the local URL in your terminal.
-
-Open `/` for the public landing page, `/login` to sign in, or `/dashboard` for the console. Each console view also has a direct route: `/dashboard/twin`, `/dashboard/alerts`, `/dashboard/maintenance`, `/dashboard/config` (residents), and `/dashboard/audit`.
-
-### Prototype Accounts
-
-| Role | Username | Password | Capabilities |
-|---|---|---|---|
-| **Building Resident** | `resident` | `resident123` | Monitor zones, configure up to 20 zones and thresholds, approve/reject HVAC proposals, view history, run simulator |
-| **HVAC Technician** | `technician` | `tech123` | Monitor zones, inspect environmental incidents, record maintenance work and resolution, view history |
-
----
-
-## Docker Deployment
+## Optional Docker Setup
 
 To run ZoneSense with PostgreSQL 16 in Docker:
 
@@ -144,14 +134,17 @@ To run ZoneSense with PostgreSQL 16 in Docker:
 docker compose up --build
 ```
 
+Compose serves the local demo at `http://127.0.0.1:5000/` and keeps its PostgreSQL data in a Docker volume. The Windows launcher and Docker image use the Waitress WSGI server for the default HTTP setup.
+
 ---
 
 ## Running Tests
 
-To run the full unit and integration test suite:
+In an activated development virtual environment, install test dependencies and run the unit and integration suite.
 
 ```bash
-pytest -v
+python -m pip install -r requirements-dev.txt
+python -m pytest -v
 ```
 
 Optional standalone JavaScript interaction check (requires Node.js):

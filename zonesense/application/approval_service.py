@@ -122,7 +122,7 @@ class ApprovalService:
             execution_message=exec_result.message,
         )
 
-        # UC-4 Postcondition & FR24: Update zone HVAC state & energy runtime tracking
+        # UC-4 Postcondition & FR24, FR25: Update zone HVAC state & energy runtime tracking
         if final_status == ProposalStatus.EXECUTED:
             from zonesense.domain.rules import EnergyEstimator
 
